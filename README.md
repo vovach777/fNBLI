@@ -7,7 +7,7 @@
 > - **faster rANS encoder** (`src/fNBLI/rANS.h`): division by invariant integers (Granlund–Montgomery, per context/value) and branchless renormalization word output; the compressed stream is byte-identical.
 > - **Linux build**: `Makefile` (clang++ by default, `make CXX=g++` also works) and a case fix `upng.h` → `uPNG.h` for case-sensitive file systems.
 >
-> Check: on 12 CLIC 2020 professional valid images, 16 odd crops (1×1 … 2048×9) and 2 gray images the `.fnbli` files are byte-identical to the original sources built with g++, and decode back to the same pixels. Single thread, CLI with file I/O, 12 CLIC valid: encode 21–24 → 35–36 MP/s, decode unchanged (≈37–40 MP/s, I/O-bound). The prebuilt `fNBLI` / `fNBLI.exe` binaries in the repo are the original upstream ones.
+> Check: on 12 CLIC 2020 professional valid images, 16 odd crops (1×1 … 2048×9) and 2 gray images the `.fnbli` files are byte-identical to the original sources built with g++, and decode back to the same pixels. Single thread, CLI with file I/O, 12 CLIC valid: encode 21–24 → 35–36 MP/s, decode unchanged (≈37–40 MP/s, I/O-bound). The upstream prebuilt binaries (`NBLI`, `NBLI.exe`, `fNBLI`, `fNBLI.exe`) are removed from this fork: they do not match the modified sources. Build from source:
 >
 > ```bash
 > make            # build/fNBLI and build/NBLI, -march=native
@@ -17,12 +17,12 @@
 
 **NBLI** (new-bee lossless image, **v0.4**) is a fast, better lossless compression algorithm, which support both **RGB 24-bit** and **Gray 8-bit** image. This repo provide:
 
-- **[fNBLI](./fNBLI.exe)** : The optimized fast NBLI
+- **[fNBLI](./src/fNBLI)** : The optimized fast NBLI
 - **[NBLI](./src_NBLI)** : The prototype of NBLI
 
 　
 
-Compared to the popular state-of-the-art lossless image formats, **[fNBLI](./fNBLI.exe)** is outstanding in both speed and compression ratio.
+Compared to the popular state-of-the-art lossless image formats, **[fNBLI](./src/fNBLI)** is outstanding in both speed and compression ratio.
 
 |      Lossless Formats       | Compressed Size (vs. PNG) | Compress Speed | Decompress Speed |
 | :-------------------------: | :-----------------------: | :------------: | :--------------: |
@@ -30,7 +30,7 @@ Compared to the popular state-of-the-art lossless image formats, **[fNBLI](./fNB
 |         **Gralic**          |          -34.32%          |    4.2 MB/s    |     3.5 MB/s     |
 | **[NBLI](./src_NBLI)** (-g) |        **-30.37**%        |   14.7 MB/s    |    17.0 MB/s     |
 |     **JPEG-XL** (-e 8)      |          -30.25%          |    0.6 MB/s    |    14.5 MB/s     |
-|  **[fNBLI](./fNBLI.exe)**   |        **-29.79**%        | **94.8** MB/s  |  **149.1** MB/s  |
+|  **[fNBLI](./src/fNBLI)**   |        **-29.79**%        | **94.8** MB/s  |  **149.1** MB/s  |
 |     **JPEG-XL** (-e 6)      |          -28.63%          |    2.4 MB/s    |    19.1 MB/s     |
 |     **JPEG-XL** (-e 3)      |          -26.53%          |   19.2 MB/s    |    27.9 MB/s     |
 |        **WEBP** (-5)        |          -22.53%          |    3.7 MB/s    |    82.8 MB/s     |
@@ -48,7 +48,7 @@ Compared to the popular state-of-the-art lossless image formats, **[fNBLI](./fNB
 
 ### Compile in Windows CMD
 
-If you installed MinGW Compiler for Windows, you can run following command to compile NBLI, getting the executable file [**NBLI.exe**](NBLI.exe)
+If you installed MinGW Compiler for Windows, you can run following command to compile NBLI, getting the executable file **NBLI.exe**
 
 ```powershell
 g++ src\NBLI\main.cpp src\imageio\*.c src\imageio\uPNG\*.c src\NBLI\NBLI.cpp -static -O3 -Wall -o NBLI.exe
@@ -56,7 +56,7 @@ g++ src\NBLI\main.cpp src\imageio\*.c src\imageio\uPNG\*.c src\NBLI\NBLI.cpp -st
 
 ### Compile in Linux
 
-Run following command to compile NBLI, getting the binary file [**NBLI**](./NBLI)
+Run following command to compile NBLI, getting the binary file **NBLI**
 
 ```bash
 g++ src/NBLI/main.cpp  src/imageio/*.c src/imageio/uPNG/*.c src/NBLI/NBLI.cpp -static -O3 -Wall -o NBLI
@@ -66,7 +66,7 @@ g++ src/NBLI/main.cpp  src/imageio/*.c src/imageio/uPNG/*.c src/NBLI/NBLI.cpp -s
 
 # Use NBLI.exe
 
-Run [**NBLI.exe**](./NBLI.exe) without any parameters to display its usage:
+Run **NBLI.exe** without any parameters to display its usage:
 
 ```bash
 > .\NBLI.exe
@@ -124,7 +124,7 @@ NBLI.exe -vf RGB.nbli -o RGB.png
 
 # Use fNBLI.exe
 
-Run [**fNBLI.exe**](./fNBLI.exe) without any parameters to display its usage:
+Run **fNBLI.exe** without any parameters to display its usage:
 
 ```bash
 > .\fNBLI.exe
@@ -187,9 +187,9 @@ fNBLI.exe -vf RGB.fnbli -o RGB.png
 
 # Acknowledgments
 
-Thank the bottle of beer I drank on the evening after my PhD dissertation, which inspired me to come up with a novel parallel entropy encoding method that does not affect the compression ratio, which is the basis of [fNBLI](./fNBLI.exe). 
+Thank the bottle of beer I drank on the evening after my PhD dissertation, which inspired me to come up with a novel parallel entropy encoding method that does not affect the compression ratio, which is the basis of [fNBLI](./src/fNBLI). 
 
-As for [NBLI](./NBLI.exe), Its main method is not novel. The following works and peoples need to be mentioned:
+As for [NBLI](./src/NBLI), Its main method is not novel. The following works and peoples need to be mentioned:
 
 - [ANS-entropy-coding](https://en.wikipedia.org/wiki/Asymmetric_numeral_systems) by [Jarosław Duda](https://en.wikipedia.org/wiki/Jarosław_Duda_(computer_scientist)), [Yann Collet](https://github.com/Cyan4973), et al.
 - CALIC: Context-based, adaptive, lossless image coding: https://ieeexplore.ieee.org/abstract/document/585919 by X. Wu et al.
