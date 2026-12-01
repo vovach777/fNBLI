@@ -277,6 +277,26 @@ private :
     uint16_t       *p_buf;
     Histogram<9>   *hists;
     CtxValPairStack stack;
+    // lab patch 17: division by invariant integers (Granlund-Montgomery, round-up variant) per (ctx, val):
+    // q = (t + ((a - t) >> s1)) >> s2, t = mulhi32(a, m). Exact for every 32-bit a and 1 <= d < 2^32.
+    uint32_t       *mg_m;      // [N_CTX << 9]
+    uint32_t       *mg_l;      // [N_CTX << 9]: s1 | s2 << 8
+    inline static void magic (uint32_t d, uint32_t &m, uint32_t &l) {
+        uint32_t lg = 0; while ((1ull << lg) < d) lg++;                       // ceil(log2 d)
+        m = (uint32_t)((((uint64_t)1 << 32) * ((1ull << lg) - d)) / d + 1);
+        uint32_t s1 = lg < 1 ? lg : 1, s2 = lg - s1;
+        l = s1 | (s2 << 8);
+    }
+    inline static uint32_t mdiv (uint32_t a, uint32_t m, uint32_t l) {
+        uint32_t t = (uint32_t)(((uint64_t)a * m) >> 32);
+        return (t + ((a - t) >> (l & 0xff))) >> (l >> 8);
+    }
+    static inline __m256i mdiv8 (__m256i a, __m256i m, __m256i s1, __m256i s2) {
+        const __m256i te = _mm256_srli_epi64(_mm256_mul_epu32(a, m), 32);
+        const __m256i to = _mm256_mul_epu32(_mm256_srli_epi64(a, 32), _mm256_srli_epi64(m, 32));
+        const __m256i t  = _mm256_blend_epi32(te, to, 0xAA);
+        return _mm256_srlv_epi32(_mm256_add_epi32(t, _mm256_srlv_epi32(_mm256_sub_epi32(a, t), s1)), s2);
+    }
     
     inline static void reverseStream (uint16_t *p_start, uint16_t *p_final) {
         for (p_final--; p_start<p_final; p_final--, p_start++) {
@@ -289,49 +309,52 @@ private :
     inline void encode (int16_t ctx, int16_t val) {
         int16_t hnrm, hsum;
         hists[ctx].get(val, hnrm, hsum);
-        uint32_t nans = ans0 / hnrm;
-        if (nans > CODE_HIGH) {
-            *(p_buf++) = ans0;
-            ans0 >>= CODE_BIT;
-            nans = ans0 / hnrm;
-        }
-        ans0 %= hnrm;
+        const int adr = (ctx << 9) | val;
+        const uint32_t m = mg_m[adr], l = mg_l[adr];
+        uint32_t nans = mdiv(ans0, m, l);
+        const uint32_t e = nans > CODE_HIGH;                 // branchless emit
+        *p_buf = ans0; p_buf += e;
+        ans0 >>= (e << 4);
+        nans = mdiv(ans0, m, l);
+        ans0 -= nans * (uint32_t)(uint16_t)hnrm;
         ans0 += (nans << NORM_BIT);
         ans0 += hsum;
     }
-    
+
     inline void encode_x16_AVX2 (INT32x16_t &v_ctx, INT32x16_t &v_val) {
         INT32x16_t v_adr   = (v_ctx << 9) | v_val;
-        
         INT32x16_t v_hnrm  = v_adr.lookup_from((int32_t*)hists);
         INT32x16_t v_hsum  = v_hnrm.logical_right_shift(16);
                    v_hnrm &= NORM_MASK;
-        
-        uint32_t tmp [16] _ALIGN_AVX2_;
-        v_hnrm.to_aligned_array((int32_t*)tmp);
-        for (int i=0; i<16; i++) tmp[i] = ans[i] / tmp[i];
-        INT32x16_t v_nans;
-        v_nans.from_aligned_array((int32_t*)tmp);
-        
-        INT32x16_t v_flag  = (v_nans > CODE_HIGH) | (v_nans >> 31);
-        
-        uint32_t flag = v_flag.get_highest_bit_of_each_u16();
-        for (int i=15; i>=0; i--) {
-            if (flag >> 31) *(p_buf++) = ans[i];
-            flag <<= 2;
+        int32_t ADR [16] _ALIGN_AVX2_, D [16] _ALIGN_AVX2_, HS [16] _ALIGN_AVX2_;
+        v_adr.to_aligned_array(ADR); v_hnrm.to_aligned_array(D); v_hsum.to_aligned_array(HS);
+        const __m256i high = _mm256_set1_epi32(CODE_HIGH), lo8 = _mm256_set1_epi32(0xff);
+        uint32_t flags = 0;
+        __m256i A2[2], Q1[2];
+        for (int h = 0; h < 2; h++) {
+            const __m256i adr = _mm256_load_si256((const __m256i*)(ADR + 8*h));
+            const __m256i m   = _mm256_i32gather_epi32((const int*)mg_m, adr, 4);
+            const __m256i l   = _mm256_i32gather_epi32((const int*)mg_l, adr, 4);
+            const __m256i s1  = _mm256_and_si256(l, lo8), s2 = _mm256_srli_epi32(l, 8);
+            const __m256i a   = _mm256_load_si256((const __m256i*)(ans + 8*h));
+            const __m256i q   = mdiv8(a, m, s1, s2);
+            const __m256i f   = _mm256_or_si256(_mm256_cmpgt_epi32(q, high), _mm256_srai_epi32(q, 31)); // unsigned q > HIGH, as the original
+            flags |= (uint32_t)_mm256_movemask_ps(_mm256_castsi256_ps(f)) << (8*h);
+            const __m256i a2  = _mm256_blendv_epi8(a, _mm256_srli_epi32(a, CODE_BIT), f);
+            A2[h] = a2; Q1[h] = mdiv8(a2, m, s1, s2);
         }
-        
-        INT32x16_t v_ans;
-        v_ans.from_aligned_array((int32_t*)ans);
-        
-        v_ans .set_if(v_flag, v_ans.logical_right_shift(CODE_BIT));
-        v_nans.set_if(v_flag, v_ans.div_u32_with_rem(v_hnrm, v_ans));    
-        v_ans += (v_nans << NORM_BIT);
-        v_ans += v_hsum;
-        
-        v_ans.to_aligned_array((int32_t*)ans);
+        for (int i = 15; i >= 0; i--) {                       // emit in the original lane order, branchless
+            *p_buf = (uint16_t)ans[i]; p_buf += (flags >> i) & 1;
+        }
+        for (int h = 0; h < 2; h++) {
+            const __m256i d  = _mm256_load_si256((const __m256i*)(D + 8*h));
+            const __m256i hs = _mm256_load_si256((const __m256i*)(HS + 8*h));
+            const __m256i r  = _mm256_sub_epi32(A2[h], _mm256_mullo_epi32(Q1[h], d));
+            const __m256i x  = _mm256_add_epi32(_mm256_add_epi32(_mm256_slli_epi32(Q1[h], NORM_BIT), r), hs);
+            _mm256_store_si256((__m256i*)(ans + 8*h), x);
+        }
     }
-    
+
     inline void encode_flush () {
         for (int i=15; i>=0; i--) {
             *(p_buf++) =  ans[i];
@@ -345,11 +368,14 @@ public:
         static_assert(1<=N_CTX && N_CTX<=64);
         p_buf = _p_buf;
         hists = new Histogram<9> [N_CTX];
+        mg_m = new uint32_t [N_CTX << 9];
+        mg_l = new uint32_t [N_CTX << 9];
         stack.init(_p_buf_end);
     }
     
     inline ~rANSe () {
         delete[] hists;
+        delete[] mg_m; delete[] mg_l;
     }
     
     inline void codec (int16_t ctx, int16_t val) {
@@ -382,6 +408,10 @@ public:
             hists[ctx].normalize();
             hists[ctx].calculateAccumlate();
             p_buf = hists[ctx].encode(p_buf);
+            for (int v = 0; v < 512; v++) {
+                int16_t hnrm, hsum; hists[ctx].get(v, hnrm, hsum);
+                magic(hnrm ? (uint16_t)hnrm : 1, mg_m[(ctx << 9) | v], mg_l[(ctx << 9) | v]);
+            }
         }
         
         uint16_t *p_buf_tmp = p_buf;

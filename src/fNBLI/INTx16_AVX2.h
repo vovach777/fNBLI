@@ -70,8 +70,8 @@ public:
     //-------------------------------------------------------------------------------------------------
     // indexing
     //-------------------------------------------------------------------------------------------------
-    inline int16_t operator[] (const int8_t index) const {   // note: index must be constant in compiling
-        return _mm256_extract_epi16(vec, index);
+    inline int16_t operator[] (const int8_t index) const {   // clang: via memory, folds to an extract for a constant index
+        alignas(32) int16_t a[16]; _mm256_store_si256((__m256i*)a, vec); return a[index & 15];
     }
     
     //inline int16_t extract (const int8_t index) const {
@@ -94,7 +94,7 @@ public:
     }
     
     inline void replace_one_value (const int8_t index, const int16_t value) {
-        vec = _mm256_insert_epi16(vec, value, index);
+        alignas(32) int16_t a[16]; _mm256_store_si256((__m256i*)a, vec); a[index & 15] = value; vec = _mm256_load_si256((const __m256i*)a);
     }
     
     
