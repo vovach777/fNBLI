@@ -6,6 +6,21 @@
 #include "fNBLI.h"
 #include "SupportAVX2.h"
 
+#if defined(__GNUC__) && (defined(__x86_64__) || defined(__i386__))
+// fNBLI is AVX2-only and the whole program is built with -mavx2, so even code before
+// main() may use AVX2. Check the CPU in a constructor that runs before all others and
+// is itself compiled without AVX, and refuse to run instead of dying on SIGILL.
+#include <cstdio>
+__attribute__((constructor(101), target("no-avx")))
+static void fnbli_require_avx2 () {
+    __builtin_cpu_init();
+    if (!__builtin_cpu_supports("avx2")) {
+        fputs("fNBLI: this CPU does not support AVX2, which fNBLI requires. Use NBLI (scalar) instead.\n", stderr);
+        _Exit(2);
+    }
+}
+#endif
+
 const char *USAGE = 
   "|----------------------------------------------------------------------------------|\n"
   "| fNBLI : fast new-bee lossless image codec (single-threaded, v0.4, 202409)        |\n"

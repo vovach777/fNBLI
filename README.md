@@ -5,6 +5,7 @@
 > **This fork (vovach777/fNBLI), changes 2026-12-01** — modified version of WangXuan95/NBLI under GPLv3:
 > - **clang build** (`src/fNBLI/INTx16_AVX2.h`): `operator[]` / `replace_one_value` go through memory instead of `_mm256_extract/insert_epi16` with a non-constant index, which clang rejects; same bytes.
 > - **faster rANS encoder** (`src/fNBLI/rANS.h`): division by invariant integers (Granlund–Montgomery, per context/value) and branchless renormalization word output; the compressed stream is byte-identical.
+> - **CPU check** (`src/fNBLI/main.cpp`): fNBLI is AVX2-only; on a CPU without AVX2 it now exits with a message (exit code 2) instead of dying with an illegal instruction. The check runs in a constructor compiled without AVX, before any other code.
 > - **Linux build**: `Makefile` (clang++ by default, `make CXX=g++` also works) and a case fix `upng.h` → `uPNG.h` for case-sensitive file systems.
 >
 > Check: on 12 CLIC 2020 professional valid images, 16 odd crops (1×1 … 2048×9) and 2 gray images the `.fnbli` files are byte-identical to the original sources built with g++, and decode back to the same pixels. Single thread, CLI with file I/O, 12 CLIC valid: encode 21–24 → 35–36 MP/s, decode unchanged (≈37–40 MP/s, I/O-bound). The upstream prebuilt binaries (`NBLI`, `NBLI.exe`, `fNBLI`, `fNBLI.exe`) are removed from this fork: they do not match the modified sources. Build from source:
